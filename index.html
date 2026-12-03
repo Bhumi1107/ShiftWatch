@@ -1,0 +1,72 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ShiftWatch | Data drift studio</title><style>
+*{box-sizing:border-box}body{margin:0;background:#0b1520;color:#e5edf5;font:15px/1.6 system-ui,sans-serif}main{max-width:1120px;margin:auto;padding:32px 24px 64px}header{display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid #293b4b;padding-bottom:16px}h1,h2,p{margin:0}h1{font-size:26px}h2{font-size:20px}small,.muted{color:#a2b5c5}.eyebrow{font-size:12px;letter-spacing:2px;color:#53c9f0;font-weight:700}.hero{padding:32px 0 24px}.hero h2{font-size:clamp(28px,5vw,44px);line-height:1.16;margin:9px 0}.panel,.metric{border:1px solid #293b4b;background:#12212e;border-radius:14px;padding:20px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:14px 0}.metric strong{display:block;font-size:24px;overflow-wrap:anywhere}.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:15px}button,select,input{font:inherit}button,select{background:#1d3447;color:#e5edf5;border:1px solid #3c566c;border-radius:8px;padding:10px 14px}button{cursor:pointer}button.primary{background:#53c9f0;color:#081724;font-weight:700;border:0}button:disabled{opacity:.45;cursor:not-allowed}label{display:block;font-weight:600}input{max-width:100%;color:#a2b5c5}input:focus-visible,button:focus-visible,select:focus-visible{outline:3px solid #f9b66c;outline-offset:3px}#status{min-height:24px;color:#b6d8e7;margin-top:10px}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;text-align:left}td,th{padding:12px;border-bottom:1px solid #293b4b;white-space:nowrap}th{font-size:12px;color:#a2b5c5}svg{width:100%;height:auto}.legend{display:flex;gap:20px;flex-wrap:wrap}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}footer{margin-top:22px;color:#a2b5c5}select{max-width:100%}[hidden]{display:none!important}
+</style></head><body><main><header><h1>◈ ShiftWatch</h1><small>LOCAL DATA LAB · 0.1</small></header><section class="hero"><div class="eyebrow">DATA DISTRIBUTION MONITORING</div><h2>Understand what changed.</h2><p class="muted">Compare historical and current CSV files. Explore numerical distribution shifts without uploading data to a server.</p></section><section class="panel"><h2>Compare datasets</h2><div class="grid"><div><label for="baseline">Baseline CSV</label><input type="file" id="baseline" accept=".csv,text/csv"></div><div><label for="current">Current CSV</label><input type="file" id="current" accept=".csv,text/csv"></div></div><p id="source" class="muted">Fictional sample datasets</p><div class="actions"><button id="run" class="primary">Compare datasets</button><button id="demo">Load sample</button><button id="export" disabled>Export JSON report</button></div><p id="status" role="status"></p><small>Maximum 2 MB per file, 10,000 rows and 100 columns. Avoid sensitive data.</small></section><section id="results"><div class="grid"><div class="metric"><small>Baseline / current rows</small><strong id="rows"></strong></div><div class="metric"><small>Comparable numeric features</small><strong id="features"></strong></div></div><section class="panel"><h2>Feature comparison</h2><p class="muted">Ordered by largest empirical KS distance.</p><div class="scroll"><table><thead><tr><th>Feature</th><th>KS distance</th><th>Baseline mean</th><th>Current mean</th><th>Missing rate</th></tr></thead><tbody id="table"></tbody></table></div><p id="schema" class="muted"></p></section><section id="detailPanel" class="panel" style="margin-top:14px"><label for="feature">Inspect a feature</label><select id="feature"></select><div class="grid"><div class="metric"><small>KS distance</small><strong id="distance"></strong></div><div class="metric"><small>Mean comparison</small><strong id="means"></strong></div><div class="metric"><small>Missing rate</small><strong id="missing"></strong></div></div><h2 id="detail"></h2><p class="muted">Empirical cumulative distribution (fraction at or below a value)</p><div class="legend"><span><i class="dot" style="background:#53c9f0"></i>Baseline</span><span><i class="dot" style="background:#f9b66c"></i>Current</span></div><svg id="chart" viewBox="0 0 720 260" role="img"></svg></section></section><footer>KS distance ranges from 0 to 1. It describes the largest difference between empirical cumulative distributions; it is not a significance test, automatic alert or proof of model degradation. Numeric detection is heuristic. No server, tracking or trained model.</footer></main><script>
+"use strict";
+function parseCSV(text){
+  text=text.replace(/^\uFEFF/,"");
+  const rows=[];let row=[],cell="",quoted=false,closed=false;
+  const push=()=>{row.push(cell);cell="";closed=false;};
+  const finish=()=>{push();if(row.length!==1||row[0].trim()!=="")rows.push(row);row=[];if(rows.length>10001)throw Error("Limit: 10,000 data rows.");};
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(quoted){if(c==='"'){if(text[i+1]==='"'){cell+='"';i++;}else{quoted=false;closed=true;}}else cell+=c;continue;}
+    if(c===","){push();continue;}
+    if(c==="\r"||c==="\n"){if(c==="\r"&&text[i+1]==="\n")i++;finish();continue;}
+    if(closed)throw Error("Unexpected text after closing quote.");
+    if(c==='"'){if(cell!=="")throw Error("Unexpected quote.");quoted=true;}else cell+=c;
+  }
+  if(quoted)throw Error("Unclosed CSV quote.");
+  if(cell!==""||row.length||closed)finish();
+  if(rows.length<2)throw Error("CSV needs a header and data.");
+  const headers=rows.shift().map(x=>x.trim());
+  if(headers.length>100||headers.some(x=>!x)||new Set(headers).size!==headers.length)throw Error("Headers must be unique and nonempty; maximum 100 columns.");
+  rows.forEach((r,i)=>{if(r.length!==headers.length)throw Error("Wrong column count in data row "+(i+1));});
+  return {headers,rows};
+}
+function numeric(d,name){
+  const i=d.headers.indexOf(name);let missing=0;const values=[];
+  for(const row of d.rows){const s=row[i].trim();if(!s){missing++;continue;}if(!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(s))return null;const n=Number(s);if(!Number.isFinite(n)||Math.abs(n)>1e100)return null;values.push(n);}
+  return values.length?{values:values.sort((a,b)=>a-b),missing}:null;
+}
+function ecdf(a,b){
+  let i=0,j=0,distance=0;const points=[];
+  while(i<a.length||j<b.length){const x=Math.min(i<a.length?a[i]:Infinity,j<b.length?b[j]:Infinity);const before=[i/a.length,j/b.length];while(i<a.length&&a[i]===x)i++;while(j<b.length&&b[j]===x)j++;const after=[i/a.length,j/b.length];distance=Math.max(distance,Math.abs(after[0]-after[1]));points.push({x,before,after});}
+  return {distance,points};
+}
+function compare(a,b){
+  const common=a.headers.filter(x=>b.headers.includes(x)),features=[],skipped=[];
+  const avg=x=>x.reduce((s,v)=>s+v/x.length,0);
+  for(const name of common){const x=numeric(a,name),y=numeric(b,name);if(!x||!y){skipped.push(name);continue;}const c=ecdf(x.values,y.values);features.push({name,baselineCount:x.values.length,currentCount:y.values.length,baselineMean:avg(x.values),currentMean:avg(y.values),baselineMissing:x.missing/a.rows.length,currentMissing:y.missing/b.rows.length,ks:c.distance,points:c.points});}
+  features.sort((a,b)=>b.ks-a.ks||a.name.localeCompare(b.name));
+  return {baselineRows:a.rows.length,currentRows:b.rows.length,features,skipped,baselineOnly:a.headers.filter(x=>!b.headers.includes(x)),currentOnly:b.headers.filter(x=>!a.headers.includes(x))};
+}
+const demoA="score,latency_ms,orders,segment\n10,110,3,A\n20,120,4,A\n30,130,5,B\n40,140,6,B\n50,150,7,A";
+const demoB="score,latency_ms,orders,segment\n30,112,3,A\n40,122,4,A\n50,132,5,B\n60,142,6,B\n70,152,7,A\n,132,5,B";
+
+
+const $=id=>document.getElementById(id);let inputs=[demoA,demoB],report=null;const fmt=n=>Number(n).toLocaleString(undefined,{maximumFractionDigits:3});const pct=n=>(n*100).toFixed(1)+"%";const el=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e;};
+function draw(f){
+  $("detail").textContent=f.name; $("distance").textContent=f.ks.toFixed(3);$("means").textContent=fmt(f.baselineMean)+" → "+fmt(f.currentMean);$("missing").textContent=pct(f.baselineMissing)+" → "+pct(f.currentMissing);
+  const svg=$("chart"),ns="http://www.w3.org/2000/svg";svg.replaceChildren();
+  const add=(tag,attrs,text)=>{const e=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);if(text!==undefined)e.textContent=text;svg.append(e);};
+  const p=f.points,min=p[0].x,max=p[p.length-1].x,range=max-min||1;const x=v=>60+(v-min)/range*600,y=v=>220-v*190;
+  for(let i=0;i<=4;i++){const v=i/4;add("line",{x1:60,x2:660,y1:y(v),y2:y(v),stroke:"#293b4b"});add("text",{x:48,y:y(v)+4,"text-anchor":"end",fill:"#a2b5c5","font-size":12},pct(v));}
+  for(let i=0;i<=4;i++){const v=min+(max-min)*i/4;add("text",{x:60+i*150,y:246,fill:"#a2b5c5","text-anchor":"middle","font-size":12},fmt(v));}
+  ["#53c9f0","#f9b66c"].forEach((color,k)=>{let path="M60 "+y(0);for(const pt of p){path+=" H"+x(pt.x)+" V"+y(pt.after[k]);}path+=" H660";add("path",{d:path,fill:"none",stroke:color,"stroke-width":3});});
+  $("chart").setAttribute("aria-label","Empirical cumulative distributions for "+f.name+", KS distance "+f.ks.toFixed(3));
+}
+function render(){
+  report=null;$("export").disabled=true;$("results").hidden=true;$("status").textContent="";
+  try{const r=compare(parseCSV(inputs[0]),parseCSV(inputs[1]));report=r;$("rows").textContent=r.baselineRows+" / "+r.currentRows;$("features").textContent=r.features.length;$("schema").textContent="Skipped nonnumeric, empty or out-of-range columns: "+(r.skipped.join(", ")||"none")+" · Baseline only: "+(r.baselineOnly.join(", ")||"none")+" · Current only: "+(r.currentOnly.join(", ")||"none");
+    const body=$("table");body.replaceChildren();const select=$("feature");select.replaceChildren();for(const f of r.features){const tr=el("tr");[f.name,f.ks.toFixed(3),fmt(f.baselineMean),fmt(f.currentMean),pct(f.baselineMissing)+" → "+pct(f.currentMissing)].forEach(t=>tr.append(el("td",t)));body.append(tr);const o=el("option",f.name);o.value=f.name;select.append(o);}
+    $("results").hidden=false;$("detailPanel").hidden=!r.features.length;if(r.features.length)draw(r.features[0]);$("export").disabled=false;$("status").textContent="Comparison complete. "+r.features.length+" numeric features.";
+  }catch(e){$("status").textContent=e.message;}
+}
+$("feature").onchange=()=>draw(report.features.find(f=>f.name===$("feature").value));
+$("demo").onclick=()=>{inputs=[demoA,demoB];$("baseline").value="";$("current").value="";$("source").textContent="Fictional sample datasets";render();};
+let pending=0;const versions=[0,0];
+["baseline","current"].forEach((id,i)=>{$(id).onchange=async e=>{const f=e.target.files[0],version=++versions[i];inputs[i]=null;report=null;$("results").hidden=true;$("export").disabled=true;$("run").disabled=true;if(!f){$("status").textContent="Choose both CSV files.";$("run").disabled=pending>0;return;}pending++;try{if(f.size>2*1024*1024)throw Error("File exceeds 2 MB.");const t=await f.text();if(version!==versions[i])return;inputs[i]=t;$("source").textContent="Custom comparison (unselected side uses sample until replaced)";$("status").textContent="Ready: select both files, then compare.";}catch(e){if(version===versions[i])$("status").textContent=e.message;}finally{pending--;$("run").disabled=pending>0;}};});
+$("run").onclick=()=>{if(inputs.some(x=>x===null)){$("status").textContent="Choose valid CSV files for both sides.";return;}render();};
+$("export").onclick=()=>{if(!report)return;const data={...report,features:report.features.map(({points,...f})=>f),method:"Empirical KS distance; descriptive, not a hypothesis test."};const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));const a=el("a");a.href=url;a.download="shiftwatch-report.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+render();
+</script></body></html>
