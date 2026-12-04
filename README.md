@@ -28,7 +28,7 @@ The browser accepts at most 2 MB per file, 10,000 data rows and 100 columns. Non
 
 The two-sample empirical Kolmogorov–Smirnov distance is the maximum absolute difference between empirical cumulative distribution functions. It ranges from 0 to 1. It is descriptive here: no statistical significance test, calibrated alert threshold, trained model, or evidence of model degradation is provided. Numeric inference is heuristic. Aggregate reports may still contain sensitive column names and statistics; avoid confidential data.
 
-For the fictional sample's score column, baseline mean is 30, current mean is 50, KS distance is 0.40 and current missing rate is 1/6. Twelve focused JavaScript logic checks passed during development; browser end-to-end verification and persistent automated tests remain future work.
+For the fictional sample's score column, baseline mean is 30, current mean is 50, KS distance is 0.40 and current missing rate is 1/6. Twelve focused JavaScript logic checks passed during initial development. Eight additional simulated-interface checks verified the comparison table, custom-file isolation, readiness and reset behavior. Real-browser end-to-end verification and persistent automated tests remain future work.
 
 ## Project structure
 
